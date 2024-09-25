@@ -447,7 +447,7 @@ uses
       Middle := Round ((Min + Max) / 2);
       if abs(AdMessageNumberLookup[Middle].MessageNumber) = abs(MessageNumber) then begin
         { found it }
-        Result := AdMessageNumberLookup[Middle].MessageString;
+				Result := Format('<%d> <%s>', [MessageNumber, AdMessageNumberLookup[Middle].MessageString]);	// ABZ20180328
         Exit;
       end else if abs(MessageNumber) < abs(AdMessageNumberLookup[Middle].MessageNumber) then
         Max := Middle - 1
@@ -485,6 +485,8 @@ uses
     Result := Res;
     if (Res < ecOk) then
       if not (csLoading in Ctl.ComponentState) then begin
+			exit;	// ABZ20180328
+			(*
         case Res of
           ecHardwareFailure..ecFileNotFound:
             begin
@@ -692,6 +694,7 @@ uses
           {Couldn't find error message}
           else                      raise EAPDException.CreateUnknown('Apro exception', 0);
         end;
+				*)
       end;
   end;
 

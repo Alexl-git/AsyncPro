@@ -31,11 +31,15 @@
  *                            where log entries could be lost between setting
  *                            Logging to tlAppend and then tlOn.
  *  Sebastian Zierer
- *
+	*
+	*  Carsten Goellner (CG)   - Introduction of user defined error handling to
+	*  February 2017             avoid low level error exceptions, which cannot be
+	*                            trapped with simple try .. except measures.
+	*
  * ***** END LICENSE BLOCK ***** *)
 
 {*********************************************************}
-{*                    ADPORT.PAS 5.00                    *}
+{*                    ADPORT.PAS 5.01                    *}
 {*********************************************************}
 {* TApdComPort component                                 *}
 {*********************************************************}
@@ -146,6 +150,8 @@ type
   {WaitChar event handler}
   TWaitCharEvent = procedure(CP : TObject; C : AnsiChar) of object;
 
+	{ Error Handler }															// ABZ20180328
+	TErrorHandlerEvent = procedure(CP: TObject; E: Integer) of object; // ABZ20180328
 
   {Port open/close callbacks}
   TPortCallback = procedure(CP : TObject; Opening : Boolean) of object;
@@ -212,6 +218,7 @@ type
   TApdCustomComPort = class(TApdBaseComponent)
   private
     function GetLastWinError: Integer;                                      // SWB
+		procedure SetOnErrorEvent(const Value: TErrorHandlerEvent); // SWB
   protected {private}
     {.Z+}
     {Internal stuff}
@@ -291,6 +298,7 @@ type
     FOnTriggerOutbuffUsed : TNotifyEvent;   {Outbuff used above mark}
     FOnTriggerOutSent     : TNotifyEvent;   {Data was transmitted}
 
+		FOnErrorEvent: TErrorHandlerEvent; { Error occured }          // CG - V5.01	// ABZ20180328
     FOnPortOpen      : TNotifyEvent;        {Port just opened}
     FOnPortClose     : TNotifyEvent;        {Port just closed}
     FOnWaitChar      : TWaitCharEvent;      {Received char during wait}
@@ -357,6 +365,7 @@ type
 
   protected
     {Misc}
+	 function CheckForException(const Ctl: TComponent; const Res: Integer): Integer; // CG - V5.01	// ABZ20180328
     function ActivateDeviceLayer : TApdBaseDispatcher; virtual;
     procedure DeviceLayerChanged; virtual;
     function InitializePort : integer; virtual;
@@ -645,6 +654,9 @@ type
       read FOnTriggerOutbuffUsed write SetOnTriggerOutbuffUsed;
     property OnTriggerOutSent : TNotifyEvent
       read FOnTriggerOutSent write SetOnTriggerOutSent;
+	property OnErrorEvent: TErrorHandlerEvent   // CG - V5.01	// ABZ20180328
+		read FOnErrorEvent write SetOnErrorEvent; // ABZ20180328
+  
 
     {WaitChar event}
     property OnWaitChar : TWaitCharEvent
@@ -748,6 +760,7 @@ type
     property OnTriggerOutbuffFree;
     property OnTriggerOutbuffUsed;
     property OnTriggerOutSent;
+		property OnErrorEvent; // ABZ20180328
     property Tag;
   end;
 
@@ -887,7 +900,7 @@ var
     {- return the current dispatcher object. Raise an exception if NIL }
   begin
     if Dispatcher = nil then
-      CheckException(Self,ecCommNotOpen);
+      CheckForException(Self,ecCommNotOpen);	// CG - V5.01
     Result := Dispatcher;
   end;
 
@@ -934,8 +947,8 @@ var
     if NewBaud <> FBaud then begin
       FBaud := NewBaud;
       if (PortState = psOpen) then
-        CheckException(Self,
-          Dispatcher.SetLine(NewBaud, Ord(Parity), Databits, Stopbits));
+        CheckForException(Self,
+          Dispatcher.SetLine(NewBaud, Ord(Parity), Databits, Stopbits));	// CG - V5.01
     end;
   end;
 
@@ -945,8 +958,8 @@ var
     if NewParity <> FParity then begin
       FParity := NewParity;
       if (PortState = psOpen) then
-        CheckException(Self,
-          Dispatcher.SetLine(Baud, Ord(FParity), Databits, Stopbits));
+        CheckForException(Self,
+          Dispatcher.SetLine(Baud, Ord(FParity), Databits, Stopbits));	// CG - V5.01
     end;
   end;
 
@@ -956,8 +969,8 @@ var
     if NewBits <> FDatabits then begin
       FDatabits := NewBits;
       if (PortState = psOpen) then
-        CheckException(Self,
-          Dispatcher.SetLine(Baud, Ord(Parity), FDatabits, Stopbits));
+        CheckForException(Self,
+          Dispatcher.SetLine(Baud, Ord(Parity), FDatabits, Stopbits));	// CG - V5.01
     end;
   end;
 
@@ -967,8 +980,8 @@ var
     if NewBits <> FStopbits then begin
       FStopbits := NewBits;
       if (PortState = psOpen) then
-        CheckException(Self,
-          Dispatcher.SetLine(Baud, Ord(Parity), Databits, FStopbits));
+        CheckForException(Self,
+          Dispatcher.SetLine(Baud, Ord(Parity), Databits, FStopbits));	// CG - V5.01
     end;
   end;
 
@@ -1161,7 +1174,7 @@ var
       end;
 
       if (PortState = psOpen) then begin
-        CheckException(Self, Dispatcher.HWFlowOptions(FBufferFull, FBufferResume, Opts))
+        CheckForException(Self, Dispatcher.HWFlowOptions(FBufferFull, FBufferResume, Opts))	// CG - V5.01
       end;
       FHWFlowOptions := NewOpts;
       {Force RS485 mode off if using RTS/CTS flow control}
@@ -1175,11 +1188,11 @@ var
     {-Return the current state of flow control}
   begin
     if (PortState <> psShuttingDown) then begin
-      Result := TFlowControlState(Pred(CheckException(Self,
-        ValidDispatcher.HWFlowState)));
+      Result := TFlowControlState(Pred(CheckForException(Self,
+        ValidDispatcher.HWFlowState)));	// CG - V5.01
       if Result = fcOff then
-        Result := TFlowControlState(Pred(CheckException(Self,
-          Dispatcher.SWFlowState)));
+        Result := TFlowControlState(Pred(CheckForException(Self,
+          Dispatcher.SWFlowState)));	// CG - V5.01
     end else begin
       Result := fcOff;
     end;
@@ -1209,10 +1222,10 @@ var
 
       if (PortState = psOpen) then begin
         if Opts <> 0 then
-          CheckException(Self,
-            Dispatcher.SWFlowEnable(FBufferFull, FBufferResume, Opts))
+          CheckForException(Self,
+            Dispatcher.SWFlowEnable(FBufferFull, FBufferResume, Opts))	// CG - V5.01
         else
-          CheckException(Self, Dispatcher.SWFlowDisable);
+          CheckForException(Self, Dispatcher.SWFlowDisable);	// CG - V5.01
       end;
       FSWFlowOptions := NewOpts;
     end;
@@ -1224,7 +1237,7 @@ var
     if (NewChar <> FXOnChar) or Force then begin
       FXOnChar := NewChar;
       if (PortState = psOpen) then
-        CheckException(Self, Dispatcher.SWFlowChars(FXOnChar, FXOffChar));
+        CheckForException(Self, Dispatcher.SWFlowChars(FXOnChar, FXOffChar));	// CG - V5.01
     end;
   end;
 
@@ -1234,7 +1247,7 @@ var
     if (NewChar <> FXOffChar) or Force then begin
       FXOffChar := NewChar;
       if (PortState = psOpen) then
-        CheckException(Self, Dispatcher.SWFlowChars(FXOnChar, FXOffChar));
+        CheckForException(Self, Dispatcher.SWFlowChars(FXOnChar, FXOffChar));	// CG - V5.01
     end;
   end;
 
@@ -1279,7 +1292,7 @@ var
   begin
     if (NewDTR <> FDTR) or Force then begin
       if (PortState = psOpen) then begin
-        if CheckException(Self, Dispatcher.SetDTR(NewDTR)) = ecOK then
+        if CheckForException(Self, Dispatcher.SetDTR(NewDTR)) = ecOK then	// CG - V5.01
           FDTR := NewDTR;
       end else begin
         FDTR := NewDTR;
@@ -1292,13 +1305,20 @@ var
   begin
     if (NewRTS <> FRTS) or Force then begin
       if (PortState = psOpen) then begin
-        if CheckException(Self, Dispatcher.SetRTS(NewRTS)) = ecOK then
+        if CheckForException(Self, Dispatcher.SetRTS(NewRTS)) = ecOK then	// CG - V5.01
           FRTS := NewRTS;
       end else begin
         FRTS := NewRTS;
       end;
     end;
   end;
+procedure TApdCustomComPort.SetOnErrorEvent(const Value: TErrorHandlerEvent); // CG - V5.01
+begin
+	FOnErrorEvent:= Value;
+	if Assigned(FDispatcher) then					// ABZ 20180328
+		FDispatcher.SetErrorHandler(Value); // ABZ 20180328
+end;
+
 
   procedure TApdCustomComPort.SetOnTrigger(const Value : TTriggerEvent);
   begin
@@ -1458,7 +1478,7 @@ var
     {-Return most severe current line error}
   begin
     if (PortState = psOpen) then
-      Result := Word(CheckException(Self, Word(Dispatcher.GetLineError)))
+      Result := Word(CheckForException(Self, Word(Dispatcher.GetLineError)))	// CG - V5.01
     else
       Result := leNoError;
   end;
@@ -1976,7 +1996,7 @@ var
     FOnPortOpen := nil;
     FOnPortClose := nil;
     FOnWaitChar := nil;
-
+	FOnErrorEvent        := nil; // CG	// ABZ 20180328
   end;
 
   destructor TApdCustomComPort.Destroy;
@@ -2023,11 +2043,13 @@ var
     { Activate the specified device layer }
     FDispatcher := ActivateDeviceLayer;
     FDispatcher.DeviceName := Format('\\.\COM%d', [ComNumber]);             // SWB
+	if Assigned(FDispatcher) then					// ABZ 20180328
+		FDispatcher.SetErrorHandler(FOnErrorEvent); // ABZ 20180328
     try
       { Get line parameters that Tapi set }
       if TapiMode = tmOn then begin
         if ValidDispatcher.ComHandle = 0 then
-          CheckException(Self, ecNotOpenedByTapi);
+          CheckForException(Self, ecNotOpenedByTapi);	// CG - V5.01
         FDispatcher.GetLine(nBaud, nParity, nDataBits, nStopBits);
         FDispatcher.GetFlowOptions(nHWOpts, nSWOpts, nBufferFull,
           nBufferResume, nOnChar, nOffChar);
@@ -2095,7 +2117,7 @@ var
         {Send OnPortEvent}
         PortOpen;
       end else
-        CheckException(Self, Res);
+        CheckForException(Self, Res);	// CG - V5.01
     except
       FOpen := False;
       PortState := psClosed;
@@ -2350,21 +2372,21 @@ var
     {-Process communications receive events, but not triggers}
   begin
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self, ValidDispatcher.ProcessCommunications);
+    CheckForException(Self, ValidDispatcher.ProcessCommunications);	// CG - V5.01
   end;
 
   procedure TApdCustomComPort.FlushInBuffer;
     {-Flush the input buffer}
   begin
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self, ValidDispatcher.FlushInBuffer);
+    CheckForException(Self, ValidDispatcher.FlushInBuffer);	// CG - V5.01
   end;
 
   procedure TApdCustomComPort.FlushOutBuffer;
     {-Flush the output buffer}
   begin
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self, ValidDispatcher.FlushOutBuffer);
+    CheckForException(Self, ValidDispatcher.FlushOutBuffer);	// CG - V5.01
   end;
 
   procedure TApdCustomComPort.InitTracing(const NumEntries : Cardinal);
@@ -2373,7 +2395,7 @@ var
     if (PortState = psShuttingDown) then Exit;
     if NumEntries <> 0 then
       FTraceSize := NumEntries;
-    CheckException(Self, Dispatcher.InitTracing(NumEntries));
+    CheckForException(Self, Dispatcher.InitTracing(NumEntries));	// CG - V5.01
     FTracing := tlOn;
   end;
 
@@ -2384,8 +2406,8 @@ var
     Dest : array[0..255] of Char;
   begin
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self, Dispatcher.DumpTrace(StrPCopy(Dest, FName),
-      InHex, TraceAllHex));
+    CheckForException(Self, Dispatcher.DumpTrace(StrPCopy(Dest, FName),	
+      InHex, TraceAllHex));	// CG - V5.01
     FTracing := tlOff;
   end;
 
@@ -2397,8 +2419,8 @@ var
     Dest : array[0..255] of Char;
   begin
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self,
-      Dispatcher.AppendTrace(StrPCopy(Dest, FName), InHex, TraceAllHex));
+    CheckForException(Self,
+      Dispatcher.AppendTrace(StrPCopy(Dest, FName), InHex, TraceAllHex));	// CG - V5.01
     FTracing := NewState;                                                   // SWB
   end;
 
@@ -2406,7 +2428,7 @@ var
     {-Clear the trace buffer but keep tracing}
   begin
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self, Dispatcher.ClearTracing);
+    CheckForException(Self, Dispatcher.ClearTracing);	// CG - V5.01
   end;
 
   procedure TApdCustomComPort.AbortTracing;
@@ -2484,8 +2506,8 @@ var
     Dest : array[0..255] of Char;
   begin
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self,
-      Dispatcher.DumpDispatchLog(StrPCopy(Dest, FName), InHex, LogAllHex));
+    CheckForException(Self,
+      Dispatcher.DumpDispatchLog(StrPCopy(Dest, FName), InHex, LogAllHex));	// CG - V5.01
     FLogging := tlOff;
   end;
 
@@ -2497,8 +2519,8 @@ var
     Dest : array[0..255] of Char;
   begin
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self,
-      Dispatcher.AppendDispatchLog(StrPCopy(Dest, FName), InHex, LogAllHex));
+    CheckForException(Self,
+      Dispatcher.AppendDispatchLog(StrPCopy(Dest, FName), InHex, LogAllHex));	// CG - V5.01
     FLogging := NewState;                                                   // SWB
   end;
 
@@ -2546,8 +2568,8 @@ var
     end;
     Len:=Length(data);
     AnsiStrings.StrPLCopy(P, Data, Length(P) - 1);
-    Result := Word(CheckException(Self,
-        ValidDispatcher.AddDataTriggerLen(P, IgnoreCase, Len)));
+    Result := Word(CheckForException(Self,
+        ValidDispatcher.AddDataTriggerLen(P, IgnoreCase, Len)));	// CG - V5.01
   end;
 
   function TApdCustomComPort.AddTimerTrigger : Word;
@@ -2556,7 +2578,7 @@ var
     if (PortState = psShuttingDown) then
       Result := 0
     else
-      Result := Word(CheckException(Self, ValidDispatcher.AddTimerTrigger));
+      Result := Word(CheckForException(Self, ValidDispatcher.AddTimerTrigger));	// CG - V5.01
   end;
 
   function TApdCustomComPort.AddStatusTrigger(const SType : Word) : Word;
@@ -2565,15 +2587,15 @@ var
     if (PortState = psShuttingDown) then
       Result := 0
     else
-      Result := Word(CheckException(Self,
-        ValidDispatcher.AddStatusTrigger(SType)));
+      Result := Word(CheckForException(Self,
+        ValidDispatcher.AddStatusTrigger(SType)));	// CG - V5.01
   end;
 
   procedure TApdCustomComPort.RemoveTrigger(const Handle : Word);
     {-Remove trigger with index Index}
   begin
     if (PortState = psOpen) then
-      CheckException(Self, Dispatcher.RemoveTrigger(Handle));
+      CheckForException(Self, Dispatcher.RemoveTrigger(Handle));	// CG - V5.01
   end;
 
   procedure TApdCustomComPort.RemoveAllTriggers;
@@ -2591,7 +2613,7 @@ var
     {-Set the timer for trigger Index}
   begin
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self, ValidDispatcher.SetTimerTrigger(Handle, Ticks, Activate));
+    CheckForException(Self, ValidDispatcher.SetTimerTrigger(Handle, Ticks, Activate));	// CG - V5.01
   end;
 
   procedure TApdCustomComPort.SetStatusTrigger(const Handle : Word;
@@ -2600,8 +2622,8 @@ var
     {-Set status trigger}
   begin
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self,
-      ValidDispatcher.SetStatusTrigger(Handle, Value, Activate));
+    CheckForException(Self,
+      ValidDispatcher.SetStatusTrigger(Handle, Value, Activate));	// CG - V5.01
   end;
 
 {I/O}
@@ -2629,7 +2651,7 @@ var
     if Res = ecOK then
       Result := C
     else begin
-      CheckException(Self, Res);
+      CheckForException(Self, Res);	// CG - V5.01
       Result := #0;
     end;
   end;
@@ -2648,7 +2670,7 @@ var
     if Res = ecOK then
       Result := C
     else begin
-      CheckException(Self, Res);
+      CheckForException(Self, Res);	// CG - V5.01
       Result := #0;
     end;
   end;
@@ -2657,21 +2679,21 @@ var
     {-Peek at the next Len characters, but don't remove from buffer}
   begin
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self, ValidDispatcher.PeekBlock(PAnsiChar(@Block), Len));
+    CheckForException(Self, ValidDispatcher.PeekBlock(PAnsiChar(@Block), Len));	// CG - V5.01
   end;
 
   procedure TApdCustomComPort.GetBlock(var Block; const Len : Word);
     {-Return the next Len characters from the buffer}
   begin
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self, ValidDispatcher.GetBlock(PAnsiChar(@Block), Len));
+    CheckForException(Self, ValidDispatcher.GetBlock(PAnsiChar(@Block), Len));	// CG - V5.01
   end;
 
   procedure TApdCustomComPort.PutChar(const C : AnsiChar);
     {-Add C to the output buffer}
   begin
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self, ValidDispatcher.PutChar(C));
+    CheckForException(Self, ValidDispatcher.PutChar(C));	// CG - V5.01
   end;
 
   procedure TApdCustomComPort.PutString(const S : string);
@@ -2684,9 +2706,9 @@ var
   begin
     if (PortState = psShuttingDown) then Exit;
    {$IFOPT H+}
-    CheckException(Self, ValidDispatcher.PutBlock(Pointer(S)^, Length(S)));
+    CheckForException(Self, ValidDispatcher.PutBlock(Pointer(S)^, Length(S)));	// CG - V5.01
    {$ELSE}
-    CheckException(Self, ValidDispatcher.PutString(S));
+    CheckForException(Self, ValidDispatcher.PutString(S));	// CG - V5.01
    {$ENDIF}
   end;
 
@@ -2695,7 +2717,7 @@ var
   begin
     PutBlock := 0;
     if (PortState = psShuttingDown) then Exit;
-    CheckException(Self, ValidDispatcher.PutBlock(PByte(Block), Len));
+    CheckForException(Self, ValidDispatcher.PutBlock(PByte(Block), Len));	// CG - V5.01
   end;
 
 {Waits}
@@ -3013,5 +3035,17 @@ function TApdCustomComPort.GetLastWinError: Integer;                        // S
 begin                                                                       // SWB
     Result := Dispatcher.LastWinError;                                      // SWB
 end;                                                                        // SWB
+
+{ Error }
+function TApdCustomComPort.CheckForException(const Ctl: TComponent; const Res: Integer): Integer; // CG - V5.01
+begin
+	if not Assigned(FOnErrorEvent) then
+		Result:= CheckException(Ctl, Res)
+	else
+	begin
+		FOnErrorEvent(Self, Res);
+		Result:= Res;
+	end;
+end;
 
 end.

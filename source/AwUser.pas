@@ -39,6 +39,11 @@
  *  Sulaiman Mah
  *  Sean B. Durkin
  *  Sebastian Zierer
+	*
+	*  Carsten Goellner    - Introduction of user defined error handling to
+	*  February 2017         avoid low level error exceptions, which cannot be
+	*                        trapped with simple try .. except measures. (CG)
+	*
  * ***** END LICENSE BLOCK ***** *)
 
 {*********************************************************}
@@ -121,6 +126,7 @@ const
 type
   TApHandlerFlagUpdate = (fuKeepPort, fuEnablePort, fuDisablePort);
 
+	TErrorHandlerEvent = procedure( CP: TObject; E: Integer ) of object; // CG - V5.01
   TApdBaseDispatcher = class;
   TApdDispatcherThread = class(TThread)
     private
@@ -174,6 +180,7 @@ type
       LastLineErr       : Cardinal;   {Last line error read}
       RS485Mode         : Boolean;    {True if in RS485 mode}
       BaseAddress       : Word;       {Base address of port}
+		FOnErrorEvent    : TErrorHandlerEvent; { Error occured }            // CG - V5.01
 
       {Trigger stuff}
       PortHandlerInstalled : Boolean; {True if any of the comport's trigger handlers <> nil}
@@ -419,6 +426,7 @@ type
       procedure SendBreak(Ticks : Cardinal; Yield : Boolean);
       procedure SetBreak(BreakOn : Boolean);
       procedure SetThreadBoost(Boost : Byte); virtual;
+		procedure SetErrorHandler( const Value: TErrorHandlerEvent ); // CG - V5.01
       function SetDataPointer( P : Pointer; Index : Cardinal) : Integer;
       function SetDtr(OnOff : Boolean) : Integer;
       procedure SetEventBusy(var WasOn : Boolean; SetOn : Boolean);
@@ -455,6 +463,8 @@ procedure LockPortList;
 procedure UnlockPortList;
 function PortIn(Address: Word): Byte;                                       // SWB
 
+var                             
+  GShowExceptionHandler: procedure(ExceptObject: Exception; ExceptAddr: Pointer; const ErrorCode: Integer) = nil;
 implementation
 
 uses
@@ -578,11 +588,20 @@ end;
   procedure TApdBaseDispatcher.ThreadGone(Sender: TObject);
   begin
     try                                                                     // SWB
+		if assigned( FOnErrorEvent ) then // CG - V5.01
+		begin
+			FOnErrorEvent( TComponent( Owner ), // CG - V5.01
+				TApdDispatcherThread( Sender ).ReturnValue );
+		end
+		else                                              // CG - V5.01
         CheckException(TComponent(Owner),                                   // SWB
                        TApdDispatcherThread(Sender).ReturnValue);           // SWB
     except                                                                  // SWB
       on E : Exception do                                                   // SWB
       begin                                                                 // SWB
+        if Assigned(GShowExceptionHandler) then
+          GShowExceptionHandler(E, ExceptAddr, TApdDispatcherThread( Sender ).ReturnValue)
+        else
         ShowException(E, ExceptAddr);                                       // SWB
       end;                                                                  // SWB
     end;                                                                    // SWB
@@ -683,6 +702,7 @@ end;
     TriggerCounter := FirstTriggerCounter;
     FQueue := TIOQueue.Create;                                              // SWB
     DLoggingQueue := TIOQueue.Create;                                       // SWB
+	FOnErrorEvent       := nil;             // CG - V5.01
   end;
 
   destructor TApdBaseDispatcher.Destroy;
@@ -4138,6 +4158,11 @@ end;
   begin
     Result := TriggerHandle and StatusTypeMask;
   end;
+  
+procedure TApdBaseDispatcher.SetErrorHandler( const Value: TErrorHandlerEvent ); // CG - V5.01
+begin
+	FOnErrorEvent:= Value;
+end;
 
   procedure TApdBaseDispatcher.SetEventBusy(
                          var WasOn : Boolean;
@@ -4488,6 +4513,10 @@ end;
       end;
       H.ThreadGone(Self);
     except
+   	on E: Exception do
+        if Assigned(GShowExceptionHandler) then
+          GShowExceptionHandler(E, ExceptAddr, 0)
+        else
       ShowException(ExceptObject,ExceptAddr);
     end;
   end;
@@ -4625,6 +4654,10 @@ end;
       CloseHandle(ComOL.hEvent);
       H.ThreadGone(Self);
     except
+   	on E: Exception do
+	      if Assigned(GShowExceptionHandler) then
+  	      	GShowExceptionHandler(E, ExceptAddr, 0)
+  	    	else
       ShowException(ExceptObject,ExceptAddr);
     end;
   end;
@@ -4826,6 +4859,10 @@ end;
         end;
       end;
     except
+   	on E: Exception do
+	      if Assigned(GShowExceptionHandler) then
+  		      GShowExceptionHandler(E, ExceptAddr, 0)
+	      else
       ShowException(ExceptObject,ExceptAddr);
     end;
   end;
