@@ -47,7 +47,7 @@
  * ***** END LICENSE BLOCK ***** *)
 
 {*********************************************************}
-{*                    AWUSER.PAS 5.00                    *}
+{*                    AWUSER.PAS 5.01                    *}
 {*********************************************************}
 {* Low-level dispatcher                                  *}
 {*********************************************************}
@@ -464,7 +464,7 @@ procedure UnlockPortList;
 function PortIn(Address: Word): Byte;                                       // SWB
 
 var                             
-  GShowExceptionHandler: procedure(ExceptObject: Exception; ExceptAddr: Pointer; const ErrorCode: Integer) = nil;
+  GShowExceptionHandler: procedure(ADispatcher: TApdBaseDispatcher; ExceptObject: Exception; ExceptAddr: Pointer; const ErrorCode: Integer) = nil;
 implementation
 
 uses
@@ -600,7 +600,7 @@ end;
       on E : Exception do                                                   // SWB
       begin                                                                 // SWB
         if Assigned(GShowExceptionHandler) then
-          GShowExceptionHandler(E, ExceptAddr, TApdDispatcherThread( Sender ).ReturnValue)
+          GShowExceptionHandler(Self, E, ExceptAddr, TApdDispatcherThread( Sender ).ReturnValue)
         else
         ShowException(E, ExceptAddr);                                       // SWB
       end;                                                                  // SWB
@@ -4515,7 +4515,7 @@ end;
     except
    	on E: Exception do
         if Assigned(GShowExceptionHandler) then
-          GShowExceptionHandler(E, ExceptAddr, 0)
+          GShowExceptionHandler(H, E, ExceptAddr, 0)
         else
       ShowException(ExceptObject,ExceptAddr);
     end;
@@ -4656,7 +4656,7 @@ end;
     except
    	on E: Exception do
 	      if Assigned(GShowExceptionHandler) then
-  	      	GShowExceptionHandler(E, ExceptAddr, 0)
+  	      	GShowExceptionHandler(H, E, ExceptAddr, 0)
   	    	else
       ShowException(ExceptObject,ExceptAddr);
     end;
@@ -4861,7 +4861,7 @@ end;
     except
    	on E: Exception do
 	      if Assigned(GShowExceptionHandler) then
-  		      GShowExceptionHandler(E, ExceptAddr, 0)
+  		      GShowExceptionHandler(H, E, ExceptAddr, 0)
 	      else
       ShowException(ExceptObject,ExceptAddr);
     end;
