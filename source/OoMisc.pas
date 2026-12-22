@@ -62,7 +62,7 @@ uses
   Messages;
 
 const
-  ApVersionStr = 'v5.00';
+	ApVersionStr = 'v5.01';
   {$IFDEF Apax}
   ApaxVersionStr = 'v1.14';                                              // SWB
   {$ENDIF}
@@ -2868,8 +2868,25 @@ implementation
 uses
   AnsiStrings;
 
+{$IFDEF WIN64}
 function StrLenW(const Str: PWideChar): Cardinal;
-asm  
+var
+  P : PWideChar;
+begin
+  {Win64: count wide chars up to the terminating #0. The 32-bit asm walked the
+   string in 2-byte steps; this is the portable equivalent.}
+  Result := 0;
+  if Str = nil then Exit;
+  P := Str;
+  while P^ <> #0 do
+  begin
+    Inc(Result);
+    Inc(P);
+  end;
+end;
+{$ELSE}
+function StrLenW(const Str: PWideChar): Cardinal;
+asm
   cmp word ptr [eax], 0
   je @ZeroLen
   mov edx, eax
@@ -2885,6 +2902,7 @@ asm
 @ZeroLen:
   xor eax, eax
 end;
+{$ENDIF}
 
 {$IFDEF APAX}
 procedure WriteDebug(const S : Ansistring);
@@ -3347,10 +3365,19 @@ begin
   Flags := Flags or FlagMask;
 end;
 
+{$IFDEF WIN64}
+function AddWordToPtr(P : Pointer; W : Cardinal) : Pointer;
+begin
+  {Win64: pointers are 64-bit; the 32-bit asm (add eax,edx) truncated. NativeUInt
+   arithmetic is the portable equivalent of "P + W".}
+  Result := Pointer(NativeUInt(P) + W);
+end;
+{$ELSE}
 function AddWordToPtr(P : Pointer; W : Cardinal) : Pointer; assembler;
 asm
   add   eax,edx
 end;
+{$ENDIF}
 
 const
   DosDelimSet : set of AnsiChar = ['\', ':', #0];
@@ -3681,6 +3708,28 @@ type
     Result := S;
   end;
 
+{$IFDEF WIN64}
+  function GetPtr(P : Pointer; O : Integer) : Pointer;
+  begin
+    {Win64: NativeInt arithmetic replaces the 32-bit "add eax,edx" (P + Offset).}
+    Result := Pointer(NativeInt(P) + O);
+  end;
+
+  procedure NotBuffer(var Buf; Len : Cardinal);
+  var
+    B : PByte;
+    I : Cardinal;
+  begin
+    {Bitwise-complement every byte of Buf. The 32-bit asm did DWORDs then the
+     trailing bytes; a byte loop is identical in effect and portable.}
+    B := @Buf;
+    for I := 1 to Len do
+    begin
+      B^ := not B^;
+      Inc(B);
+    end;
+  end;
+{$ELSE}
   function GetPtr(P : Pointer; O : Integer) : Pointer; assembler; register;
   asm
     add   eax,edx   {eax = P; edx = Offset}
@@ -3714,6 +3763,7 @@ type
 
 @4:
   end;
+{$ENDIF}
 
   function DelayMS(MS : Cardinal) : Cardinal;
   var

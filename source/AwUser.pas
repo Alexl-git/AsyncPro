@@ -924,11 +924,20 @@ end;
 
     {Ask Windows to open the comm port}
     CidEx := OpenCom(AComName, InSize, OutSize);
-    if CidEx < 0 then begin
+    if CidEx < 0 then
+    begin
       if CidEx = ecOutOfMemory then
         Result := ecOutOfMemory
       else
         Result := -Integer(GetLastError);
+      {backported upstream adf2859: release the event handles created above so a}
+      {failed open (busy/missing/access-denied port) does not leak 6 kernel handles}
+      CloseHandle(ComEvent);
+      CloseHandle(ReadyEvent);
+      CloseHandle(GeneralEvent);
+      CloseHandle(OutputEvent);
+      CloseHandle(SentEvent);
+      CloseHandle(OutFlushEvent);
       DonePort;
       Exit;
     end;
